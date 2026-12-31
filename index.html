@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>海運快遞貨櫃封條實地核對系統</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <!-- Tesseract.js 瀏覽器端 OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* 隱藏 scrollbar 但保留滑動功能（手機篩選列） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* 大型觸控核取按鈕動畫 */
+    .check-btn:active {
+      transform: scale(0.95);
+    }
+    /* 核取方塊樣式優化 */
+    .touch-checkbox {
+      width: 28px;
+      height: 28px;
+      accent-color: #2563eb;
+      cursor: pointer;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased pb-24 sm:pb-12">
+
+  <!-- Toast 通知訊息（取代 alert） -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden max-w-[92vw] sm:max-w-md rounded-xl bg-slate-900 text-white px-4 py-3 text-sm font-medium shadow-2xl border border-slate-700 flex items-center gap-2">
+    <span id="toastText"></span>
+  </div>
+
+  <!-- 頂部專業藍白導覽列 -->
+  <header class="bg-gradient-to-r from-blue-900 via-blue-800 to-blue-700 text-white sticky top-0 z-30 shadow-md no-print">
+    <div class="max-w-5xl mx-auto px-4 py-3.5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <!-- 系統標題 -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">
+              海運快遞貨櫃封條實地核對系統
+            </h1>
+            <p class="text-xs text-blue-100 mt-0.5">
+              現場一按即核取・自動記錄時間・資料自動保存
+            </p>
+          </div>
+        </div>
+
+        <!-- 日期選擇與匯入面板開關 -->
+        <div class="flex items-center gap-2">
+          <div class="flex items-center bg-white/15 border border-white/25 rounded-xl px-2.5 py-1.5">
+            <svg class="w-4 h-4 text-blue-100 mr-1.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <input
+              type="date"
+              id="datePicker"
+              value="2026-12-31"
+              class="bg-transparent text-white text-sm font-mono font-semibold focus:outline-none cursor-pointer"
+              aria-label="選擇核對日期"
+            />
+          </div>
+          <button
+            type="button"
+            onclick="toggleImportPanel()"
+            id="importToggleBtn"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white text-blue-900 hover:bg-blue-50 active:bg-blue-100 px-3 py-2 text-sm font-bold shadow-sm transition cursor-pointer shrink-0"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>匯入/新增</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 進度條與統計數據 -->
+      <div class="mt-3.5 pt-3 border-t border-white/15">
+        <div class="grid grid-cols-3 gap-2 mb-2.5">
+          <div class="bg-white/10 rounded-xl px-3 py-2 text-center">
+            <div class="text-[11px] text-blue-100 font-medium">總櫃數</div>
+            <div id="statTotal" class="text-lg sm:text-xl font-bold font-mono leading-tight mt-0.5">24</div>
+          </div>
+          <div class="bg-emerald-500/25 border border-emerald-300/30 rounded-xl px-3 py-2 text-center">
+            <div class="text-[11px] text-emerald-100 font-medium">已一致</div>
+            <div id="statChecked" class="text-lg sm:text-xl font-bold font-mono text-emerald-200 leading-tight mt-0.5">0</div>
+          </div>
+          <div class="bg-rose-500/25 border border-rose-300/30 rounded-xl px-3 py-2 text-center">
+            <div class="text-[11px] text-rose-100 font-medium">異常數</div>
+            <div id="statIssue" class="text-lg sm:text-xl font-bold font-mono text-rose-200 leading-tight mt-0.5">0</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs text-blue-100 mb-1">
+          <span id="progressLabel">核對進度：0 / 24 櫃</span>
+          <span id="progressPercent" class="font-mono font-bold text-white">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-blue-950/50 rounded-full overflow-hidden">
+          <div id="progressBar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full transition-all duration-300" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-4 space-y-4">
+
+    <!-- 匯入新資料區（折疊面板） -->
+    <section id="importPanel" class="hidden bg-white rounded-2xl border border-blue-200 shadow-sm overflow-hidden no-print">
+      <!-- 分頁標籤 -->
+      <div class="flex items-center border-b border-slate-200 bg-blue-50/60 overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          onclick="switchImportTab('ocr')"
+          id="tab-ocr"
+          class="import-tab flex-1 min-w-[110px] py-3 px-4 text-sm font-bold border-b-2 border-blue-700 text-blue-800 bg-white transition cursor-pointer whitespace-nowrap"
+        >
+          📷 拍照/OCR辨識
+        </button>
+        <button
+          type="button"
+          onclick="switchImportTab('paste')"
+          id="tab-paste"
+          class="import-tab flex-1 min-w-[110px] py-3 px-4 text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer whitespace-nowrap"
+        >
+          📋 批次文字貼上
+        </button>
+        <button
+          type="button"
+          onclick="switchImportTab('single')"
+          id="tab-single"
+          class="import-tab flex-1 min-w-[100px] py-3 px-4 text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer whitespace-nowrap"
+        >
+          ➕ 新增單筆
+        </button>
+      </div>
+
+      <!-- 分頁 1：拍照 / 上傳圖片 OCR -->
+      <div id="panel-ocr" class="p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">拍照或上傳單據圖片，輔助辨識文字</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              使用瀏覽器端 Tesseract.js 進行 OCR 辨識，辨識結果將自動帶入文字框供您微調後匯入清單。
+            </p>
+          </div>
+          <label class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white px-4 py-2.5 text-sm font-bold shadow-sm cursor-pointer shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>拍照 / 選擇圖片</span>
+            <input type="file" id="ocrFileInput" accept="image/*" capture="environment" class="hidden" onchange="handleOcrFileSelect(event)" />
+          </label>
+        </div>
+
+        <!-- 圖片預覽與辨識進度 -->
+        <div id="ocrPreviewBox" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+          <div class="flex flex-col sm:flex-row gap-3 items-start">
+            <img id="ocrPreviewImg" alt="單據預覽圖" class="w-full sm:w-44 max-h-48 object-contain rounded-lg border border-slate-200 bg-white" />
+            <div class="flex-1 w-full space-y-2">
+              <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+                <span id="ocrStatusText">已載入圖片，可點擊開始辨識</span>
+                <span id="ocrPercentText" class="font-mono text-blue-700"></span>
+              </div>
+              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div id="ocrProgressBar" class="h-full bg-blue-600 rounded-full transition-all duration-200" style="width: 0%;"></div>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onclick="runTesseractOcr()"
+                  id="startOcrBtn"
+                  class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  🔍 開始 OCR 辨識
+                </button>
+                <button
+                  type="button"
+                  onclick="clearOcrPreview()"
+                  class="rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 px-3 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  清除圖片
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-500">
+                提示：英數字（貨櫃號與封條號）建議光線充足、正拍避免反光；辨識完成後文字會自動填入「批次文字貼上」分頁。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 分頁 2：批次文字貼上匯入 -->
+      <div id="panel-paste" class="hidden p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">批次文字貼上匯入</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              支援格式：<code class="font-mono bg-slate-100 px-1 rounded">貨櫃號碼 封條號碼</code>、<code class="font-mono bg-slate-100 px-1 rounded">貨櫃號碼/封條號碼</code> 或 Tab 分隔表格（序號/掛號/櫃號/封條/業者）。
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick="fillPasteExample()"
+            class="text-xs font-semibold text-blue-700 hover:text-blue-900 underline cursor-pointer"
+          >
+            填入範例
+          </button>
+        </div>
+
+        <textarea
+          id="batchPasteInput"
+          rows="5"
+          placeholder="例如：&#10;XSFU6801350/ESN5015635&#10;CIMU3120500 T13A364580&#10;3	15ACKG	CIMU3127401	T13A364583	中信"
+          class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white p-3 font-mono text-xs sm:text-sm text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+        ></textarea>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-700">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="batchMode" value="append" checked class="accent-blue-700" />
+              <span>新增 / 更新現有清單</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="batchMode" value="replace" class="accent-blue-700" />
+              <span>覆蓋當日整份清單</span>
+            </label>
+          </div>
+          <button
+            type="button"
+            onclick="applyBatchImport()"
+            class="rounded-xl bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white px-5 py-2.5 text-sm font-bold shadow-sm cursor-pointer"
+          >
+            解析並匯入清單
+          </button>
+        </div>
+      </div>
+
+      <!-- 分頁 3：新增單筆 -->
+      <div id="panel-single" class="hidden p-4 sm:p-5">
+        <form onsubmit="handleAddSingle(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">船隻掛號</label>
+            <input type="text" id="newVessel" placeholder="例：15PBMZ" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">貨櫃號碼 <span class="text-rose-600">*</span></label>
+            <input type="text" id="newContainer" required placeholder="例：XSFU6801350" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">封條號碼</label>
+            <input type="text" id="newSeal" placeholder="例：ESN5015635" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">快遞業者</label>
+            <input type="text" id="newCourier" placeholder="例：中信" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+          </div>
+          <button type="submit" class="w-full rounded-xl bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white px-4 py-2.5 text-sm font-bold shadow-sm cursor-pointer">
+            ＋ 加入清單
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 搜尋、篩選與匯出工具列 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 no-print">
+      <div class="flex flex-col md:flex-row gap-3">
+        <!-- 搜尋框 -->
+        <div class="relative flex-1">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+          </svg>
+          <input
+            type="text"
+            id="searchInput"
+            oninput="renderList()"
+            placeholder="搜尋櫃號、封條號碼、業者或船隻掛號..."
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white pl-9 pr-9 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          />
+          <button
+            type="button"
+            onclick="clearSearch()"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-sm font-bold px-1 cursor-pointer"
+            title="清除搜尋"
+          >
+            ✕
+          </button>
+        </div>
+
+        <!-- 快捷匯出與管理按鈕 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="copyToGoogleSheet()"
+            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white px-3.5 py-2.5 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+          >
+            <span>📋 一鍵複製表格</span>
+          </button>
+          <button
+            type="button"
+            onclick="exportCsv()"
+            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-2.5 text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+          >
+            <span>⬇️ 匯出 CSV</span>
+          </button>
+          <button
+            type="button"
+            onclick="confirmClearChecks()"
+            class="inline-flex items-center justify-center rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-300 hover:border-rose-300 px-3 py-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer"
+            title="清除當日所有核取與異常狀態"
+          >
+            ↺ 清除勾選
+          </button>
+        </div>
+      </div>
+
+      <!-- 狀態快速篩選標籤 -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
+        <button type="button" data-filter="all" onclick="setFilter('all')" class="filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer">
+          全部 (<span id="pillAll">24</span>)
+        </button>
+        <button type="button" data-filter="pending" onclick="setFilter('pending')" class="filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer">
+          待核對 (<span id="pillPending">24</span>)
+        </button>
+        <button type="button" data-filter="checked" onclick="setFilter('checked')" class="filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer">
+          已一致 (<span id="pillChecked">0</span>)
+        </button>
+        <button type="button" data-filter="issue" onclick="setFilter('issue')" class="filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer">
+          異常 (<span id="pillIssue">0</span>)
+        </button>
+      </div>
+    </section>
+
+    <!-- 貨櫃卡片清單容器 -->
+    <section id="listContainer" class="space-y-3">
+      <!-- 由 JavaScript 動態渲染 -->
+    </section>
+
+    <!-- 查無資料空狀態 -->
+    <div id="emptyState" class="hidden bg-white rounded-2xl border border-slate-200 p-10 text-center">
+      <p class="text-slate-700 font-bold text-base">找不到符合條件的貨櫃資料</p>
+      <p class="text-slate-400 text-sm mt-1">請嘗試清除搜尋關鍵字，或切換回「全部」篩選。</p>
+      <button type="button" onclick="resetFilters()" class="mt-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 text-sm font-bold cursor-pointer">
+        顯示全部貨櫃
+      </button>
+    </div>
+
+  </main>
+
+  <!-- 自訂確認 Modal（取代 confirm()） -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/50 p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200">
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900">確認操作</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 mt-2 leading-relaxed"></p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" onclick="closeConfirmModal()" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-4 py-2 text-sm font-semibold cursor-pointer">
+          取消
+        </button>
+        <button type="button" id="confirmOkBtn" class="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-sm font-bold cursor-pointer">
+          確定執行
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 內建 2026/12/31 預設 24 櫃資料（依拆櫃表序號 1~24 排序）
+     */
+    const DEFAULT_2026_12_31 = [
+      { seq: 1,  vessel: '15PBMZ', containerNo: 'XSFU6801350', sealNo: 'ESN5015635', courier: '中信' },
+      { seq: 2,  vessel: '15ACKG', containerNo: 'CIMU3120500', sealNo: 'T13A364580', courier: '中信' },
+      { seq: 3,  vessel: '15ACKG', containerNo: 'CIMU3127401', sealNo: 'T13A364583', courier: '中信' },
+      { seq: 4,  vessel: '15ACKL', containerNo: 'CAIU4239248', sealNo: 'WSC1184953', courier: '海速運' },
+      { seq: 5,  vessel: '15ACKL', containerNo: 'FDCU4170659', sealNo: 'WSC1185490', courier: '海速運' },
+      { seq: 6,  vessel: '15PBMY', containerNo: 'ZGLU8025033', sealNo: 'ESN5015847', courier: '祥和' },
+      { seq: 7,  vessel: '15ACKG', containerNo: 'CICU5057577', sealNo: 'T13A364500', courier: '龍宸' },
+      { seq: 8,  vessel: '15ACKG', containerNo: 'CICU5057582', sealNo: 'T13A364502', courier: '龍宸' },
+      { seq: 9,  vessel: '15ACKG', containerNo: 'CIMU3125672', sealNo: 'T13A364587', courier: '龍宸' },
+      { seq: 10, vessel: '15ACKG', containerNo: 'HPCU4763140', sealNo: 'T13A364549', courier: '龍宸' },
+      { seq: 11, vessel: '15ACKH', containerNo: 'XYLU8226264', sealNo: 'T13A364683', courier: '燿群' },
+      { seq: 12, vessel: '15PBMY', containerNo: 'XSFU6601218', sealNo: 'ESN5015850', courier: '中信' },
+      { seq: 13, vessel: '15ACKG', containerNo: 'CIMU3122550', sealNo: 'T13A364599', courier: '星豪' },
+      { seq: 14, vessel: '15ACKG', containerNo: 'XYLU8226388', sealNo: 'T13A364466', courier: '星豪' },
+      { seq: 15, vessel: '15PBMZ', containerNo: 'XSFU6600145', sealNo: 'ESN5015630', courier: '阿呆國際' },
+      { seq: 16, vessel: '15PBNF', containerNo: 'SRMU2403540', sealNo: 'ESN5015801', courier: '星豪' },
+      { seq: 17, vessel: '15PBNF', containerNo: 'XSFU6900501', sealNo: 'ESN5015800', courier: '阿呆國際' },
+      { seq: 18, vessel: '15PBNF', containerNo: 'XSFU6900287', sealNo: 'ESN5015799', courier: '阿呆國際' },
+      { seq: 19, vessel: '15ACKG', containerNo: 'CIMU3127021', sealNo: 'T13A364493', courier: '億光行' },
+      { seq: 20, vessel: '15PBNF', containerNo: 'RFCU5079261', sealNo: 'ESN5015798', courier: '中速' },
+      { seq: 21, vessel: '15ACKL', containerNo: 'WSAU4161441', sealNo: 'WSC1185579', courier: '德寶運通' },
+      { seq: 22, vessel: '15ACKL', containerNo: 'WSAU4217350', sealNo: 'WSC1185565', courier: '德寶運通' },
+      { seq: 23, vessel: '15ACKH', containerNo: 'CICU5057094', sealNo: 'T13A364726', courier: '德寶運通' },
+      { seq: 24, vessel: '15ACKG', containerNo: 'DRYU9551943', sealNo: 'T13A364478', courier: '億光行' },
+    ];
+
+    const STORAGE_KEY_PREFIX = 'CONTAINER_SEAL_CHECK_V2_';
+
+    // 狀態變數
+    let currentDate = '2026-12-31';
+    let currentFilter = 'all'; // 'all' | 'pending' | 'checked' | 'issue'
+    let containers = [];
+    let selectedOcrFile = null;
+    let confirmCallback = null;
+
+    /**
+     * 建立標準化貨櫃物件
+     * status: 'pending' | 'checked' | 'issue'
+     */
+    function createRecord(data, fallbackSeq = 1) {
+      return {
+        id: data.id || `c_${Date.now()}_${fallbackSeq}_${Math.random().toString(36).slice(2, 6)}`,
+        seq: Number(data.seq) || fallbackSeq,
+        vessel: String(data.vessel || '').trim().toUpperCase(),
+        containerNo: String(data.containerNo || '').trim().toUpperCase(),
+        sealNo: String(data.sealNo || '').trim().toUpperCase(),
+        courier: String(data.courier || '').trim(),
+        status: data.status || 'pending', // 'pending' | 'checked' | 'issue'
+        checkedAt: data.checkedAt || '',
+        note: String(data.note || ''),
+      };
+    }
+
+    /**
+     * 取得目前時間 HH:MM
+     */
+    function getTimeHHMM() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    /**
+     * 顯示底部 Toast 訊息
+     */
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    /**
+     * HTML 安全跳脫
+     */
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /**
+     * 儲存目前日期資料至 localStorage
+     */
+    function saveData() {
+      try {
+        localStorage.setItem(STORAGE_KEY_PREFIX + currentDate, JSON.stringify(containers));
+      } catch (e) {
+        console.error('localStorage save error:', e);
+        showToast('瀏覽器儲存空間已滿，建議先匯出 CSV 備份');
+      }
+    }
+
+    /**
+     * 載入指定日期資料
+     */
+    function loadData(dateStr) {
+      currentDate = dateStr;
+      document.getElementById('datePicker').value = dateStr;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_PREFIX + dateStr);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            containers = parsed.map((item, idx) => createRecord(item, idx + 1));
+            renderList();
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('localStorage load error:', e);
+      }
+      // 預設 2026-12-31 載入 24 櫃，其他日期給空陣列等待匯入
+      containers = dateStr === '2026-12-31'
+        ? DEFAULT_2026_12_31.map((item, idx) => createRecord(item, idx + 1))
+        : [];
+      saveData();
+      renderList();
+    }
+
+    /**
+     * 一按切換「已核對（一致）」並記錄 HH:MM 時間
+     */
+    function toggleChecked(id) {
+      const target = containers.find((c) => c.id === id);
+      if (!target) return;
+      if (target.status === 'checked') {
+        target.status = 'pending';
+        target.checkedAt = '';
+      } else {
+        target.status = 'checked';
+        target.checkedAt = getTimeHHMM();
+      }
+      saveData();
+      renderList();
+    }
+
+    /**
+     * 切換「標記異常」狀態
+     */
+    function toggleIssue(id) {
+      const target = containers.find((c) => c.id === id);
+      if (!target) return;
+      if (target.status === 'issue') {
+        target.status = 'pending';
+        target.checkedAt = '';
+      } else {
+        target.status = 'issue';
+        target.checkedAt = getTimeHHMM();
+      }
+      saveData();
+      renderList();
+      if (target.status === 'issue') {
+        setTimeout(() => {
+          const input = document.getElementById(`note-${id}`);
+          if (input) input.focus();
+        }, 50);
+      }
+    }
+
+    /**
+     * 更新異常備註
+     */
+    function updateNote(id, value) {
+      const target = containers.find((c) => c.id === id);
+      if (!target) return;
+      target.note = value;
+      saveData();
+    }
+
+    /**
+     * 更新頂部統計數字與進度條
+     */
+    function updateStats() {
+      const total = containers.length;
+      const checkedCount = containers.filter((c) => c.status === 'checked').length;
+      const issueCount = containers.filter((c) => c.status === 'issue').length;
+      const pendingCount = total - checkedCount - issueCount;
+      const doneCount = checkedCount + issueCount;
+      const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+      document.getElementById('statTotal').textContent = total;
+      document.getElementById('statChecked').textContent = checkedCount;
+      document.getElementById('statIssue').textContent = issueCount;
+
+      document.getElementById('progressLabel').textContent = `核對進度：${doneCount} / ${total} 櫃`;
+      document.getElementById('progressPercent').textContent = `${pct}%`;
+      document.getElementById('progressBar').style.width = `${pct}%`;
+
+      document.getElementById('pillAll').textContent = total;
+      document.getElementById('pillPending').textContent = pendingCount;
+      document.getElementById('pillChecked').textContent = checkedCount;
+      document.getElementById('pillIssue').textContent = issueCount;
+
+      document.querySelectorAll('.filter-pill').forEach((btn) => {
+        const active = btn.dataset.filter === currentFilter;
+        btn.className = active
+          ? 'filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-blue-800 text-white shadow-xs transition whitespace-nowrap cursor-pointer'
+          : 'filter-pill rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition whitespace-nowrap cursor-pointer';
+      });
+    }
+
+    /**
+     * 篩選與搜尋
+     */
+    function setFilter(filter) {
+      currentFilter = filter;
+      renderList();
+    }
+
+    function clearSearch() {
+      document.getElementById('searchInput').value = '';
+      renderList();
+    }
+
+    function resetFilters() {
+      currentFilter = 'all';
+      document.getElementById('searchInput').value = '';
+      renderList();
+    }
+
+    /**
+     * 渲染貨櫃卡片清單
+     */
+    function renderList() {
+      updateStats();
+      const query = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const listEl = document.getElementById('listContainer');
+      const emptyEl = document.getElementById('emptyState');
+
+      const filtered = containers.filter((item) => {
+        if (currentFilter !== 'all' && item.status !== currentFilter) return false;
+        if (!query) return true;
+        const text = `${item.seq} ${item.vessel} ${item.containerNo} ${item.sealNo} ${item.courier} ${item.note}`.toLowerCase();
+        return text.includes(query);
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = filtered
+        .map((item) => {
+          const isChecked = item.status === 'checked';
+          const isIssue = item.status === 'issue';
+
+          const cardStyle = isChecked
+            ? 'bg-emerald-50/60 border-emerald-300'
+            : isIssue
+            ? 'bg-rose-50/70 border-rose-300'
+            : 'bg-white border-slate-200 hover:border-blue-300';
+
+          const badgeHtml = isChecked
+            ? `<span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-bold">✅ 已一致 ${escapeHtml(item.checkedAt)}</span>`
+            : isIssue
+            ? `<span class="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold">⚠️ 異常 ${escapeHtml(item.checkedAt)}</span>`
+            : `<span class="inline-flex items-center rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-semibold">待核對</span>`;
+
+          return `
+            <article class="rounded-2xl border-2 ${cardStyle} p-3.5 sm:p-4 shadow-xs transition-all">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                <!-- 左側：大型觸控核取方塊 + 序號 + 業者/掛號 -->
+                <div class="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                  <div class="flex items-center pt-0.5 sm:pt-0 shrink-0">
+                    <input
+                      type="checkbox"
+                      class="touch-checkbox rounded-lg"
+                      ${isChecked ? 'checked' : ''}
+                      onchange="toggleChecked('${item.id}')"
+                      aria-label="核取第 ${item.seq} 櫃 ${escapeHtml(item.containerNo)}"
+                    />
+                  </div>
+
+                  <div class="flex-1 min-w-0">
+                    <!-- 序號、狀態標籤、掛號與快遞業者 -->
+                    <div class="flex flex-wrap items-center gap-1.5 mb-2">
+                      <span class="inline-flex items-center justify-center rounded-lg bg-blue-900 text-white font-mono font-bold text-xs px-2 py-0.5">
+                        #${item.seq}
+                      </span>
+                      ${badgeHtml}
+                      ${item.vessel ? `<span class="text-xs font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">${escapeHtml(item.vessel)}</span>` : ''}
+                      ${item.courier ? `<span class="text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">${escapeHtml(item.courier)}</span>` : ''}
+                    </div>
+
+                    <!-- 貨櫃號碼 & 封條號碼大字等寬對照區 -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div class="rounded-xl bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2">
+                        <span class="text-[11px] text-slate-400 font-medium shrink-0">櫃號</span>
+                        <span class="font-mono font-bold text-base sm:text-lg tracking-wider text-sky-300 truncate">${escapeHtml(item.containerNo || '未填寫')}</span>
+                      </div>
+                      <div class="rounded-xl bg-blue-950 text-white px-3 py-2 flex items-center justify-between gap-2">
+                        <span class="text-[11px] text-blue-300 font-medium shrink-0">封條</span>
+                        <span class="font-mono font-bold text-base sm:text-lg tracking-wider text-amber-300 truncate">${escapeHtml(item.sealNo || '未填寫')}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 右側：單手大按鈕操作區 -->
+                <div class="flex items-center gap-2 sm:flex-col sm:items-stretch sm:w-32 shrink-0 pt-1 sm:pt-0 no-print">
+                  <button
+                    type="button"
+                    onclick="toggleChecked('${item.id}')"
+                    class="check-btn flex-1 rounded-xl px-3 py-2.5 text-sm font-bold shadow-xs transition cursor-pointer ${
+                      isChecked
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : 'bg-blue-700 hover:bg-blue-800 text-white'
+                    }"
+                  >
+                    ${isChecked ? '✓ 已一致' : '✓ 一致'}
+                  </button>
+                  <button
+                    type="button"
+                    onclick="toggleIssue('${item.id}')"
+                    class="check-btn flex-1 rounded-xl px-3 py-2.5 text-sm font-bold border transition cursor-pointer ${
+                      isIssue
+                        ? 'bg-rose-600 hover:bg-rose-700 border-rose-600 text-white'
+                        : 'bg-white hover:bg-rose-50 border-slate-300 hover:border-rose-300 text-slate-700 hover:text-rose-700'
+                    }"
+                  >
+                    ${isIssue ? '⚠️ 取消異常' : '⚠️ 標記異常'}
+                  </button>
+                </div>
+              </div>
+
+              <!-- 異常備註展開區（僅在標記異常或已有備註時顯示） -->
+              ${
+                isIssue || item.note
+                  ? `
+                  <div class="mt-3 pt-3 border-t border-rose-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <label for="note-${item.id}" class="text-xs font-bold text-rose-700 shrink-0">
+                      異常備註：
+                    </label>
+                    <input
+                      id="note-${item.id}"
+                      type="text"
+                      value="${escapeHtml(item.note)}"
+                      oninput="updateNote('${item.id}', this.value)"
+                      placeholder="例如：現場封條號碼不符、封條破損重封..."
+                      class="flex-1 rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                    />
+                  </div>
+                `
+                  : ''
+              }
+            </article>
+          `;
+        })
+        .join('');
+    }
+
+    /**
+     * 匯入折疊面板控制
+     */
+    function toggleImportPanel() {
+      const panel = document.getElementById('importPanel');
+      panel.classList.toggle('hidden');
+    }
+
+    function switchImportTab(tabKey) {
+      ['ocr', 'paste', 'single'].forEach((k) => {
+        const tabBtn = document.getElementById(`tab-${k}`);
+        const panel = document.getElementById(`panel-${k}`);
+        if (k === tabKey) {
+          tabBtn.className = 'import-tab flex-1 min-w-[110px] py-3 px-4 text-sm font-bold border-b-2 border-blue-700 text-blue-800 bg-white transition cursor-pointer whitespace-nowrap';
+          panel.classList.remove('hidden');
+        } else {
+          tabBtn.className = 'import-tab flex-1 min-w-[110px] py-3 px-4 text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer whitespace-nowrap';
+          panel.classList.add('hidden');
+        }
+      });
+    }
+
+    /**
+     * 拍照 / 選擇圖片預覽與 Tesseract.js OCR 辨識
+     */
+    function handleOcrFileSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      selectedOcrFile = file;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        document.getElementById('ocrPreviewImg').src = e.target.result;
+        document.getElementById('ocrPreviewBox').classList.remove('hidden');
+        document.getElementById('ocrStatusText').textContent = `已選擇圖片：${file.name}`;
+        document.getElementById('ocrPercentText').textContent = '';
+        document.getElementById('ocrProgressBar').style.width = '0%';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearOcrPreview() {
+      selectedOcrFile = null;
+      document.getElementById('ocrFileInput').value = '';
+      document.getElementById('ocrPreviewBox').classList.add('hidden');
+      document.getElementById('ocrPreviewImg').src = '';
+    }
+
+    async function runTesseractOcr() {
+      if (!selectedOcrFile) {
+        showToast('請先拍照或選擇單據圖片');
+        return;
+      }
+      if (typeof Tesseract === 'undefined') {
+        showToast('OCR 元件尚未載入，請改用「批次文字貼上」');
+        return;
+      }
+
+      const btn = document.getElementById('startOcrBtn');
+      const statusEl = document.getElementById('ocrStatusText');
+      const percentEl = document.getElementById('ocrPercentText');
+      const barEl = document.getElementById('ocrProgressBar');
+
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+      statusEl.textContent = '正在初始化 OCR 引擎...';
+
+      try {
+        const result = await Tesseract.recognize(selectedOcrFile, 'eng', {
+          logger: (m) => {
+            if (m.status === 'recognizing text') {
+              const p = Math.round((m.progress || 0) * 100);
+              statusEl.textContent = '正在辨識圖片中的櫃號與封條...';
+              percentEl.textContent = `${p}%`;
+              barEl.style.width = `${p}%`;
+            } else if (m.status) {
+              statusEl.textContent = `準備中：${m.status}`;
+            }
+          },
+        });
+
+        const text = (result && result.data && result.data.text ? result.data.text : '').trim();
+        statusEl.textContent = '辨識完成！已將文字帶入「批次文字貼上」分頁。';
+        barEl.style.width = '100%';
+        percentEl.textContent = '100%';
+
+        document.getElementById('batchPasteInput').value = text;
+        switchImportTab('paste');
+        showToast('OCR 辨識完成，請確認文字後按「解析並匯入清單」');
+      } catch (err) {
+        console.error('OCR Error:', err);
+        statusEl.textContent = '辨識失敗，請確認網路連線或改用「批次文字貼上」。';
+        showToast('OCR 辨識失敗');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+      }
+    }
+
+    /**
+     * 批次文字貼上範例與解析
+     */
+    function fillPasteExample() {
+      document.getElementById('batchPasteInput').value = [
+        'XSFU6801350/ESN5015635',
+        'CIMU3120500 T13A364580',
+        '3\t15ACKG\tCIMU3127401\tT13A364583\t中信',
+      ].join('\n');
+    }
+
+    function parseBatchText(raw) {
+      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const parsed = [];
+
+      lines.forEach((line, idx) => {
+        if (line.includes('貨櫃號碼') && line.includes('封條')) return;
+
+        // 1. Tab 分隔表格（例：序號 \t 掛號 \t 櫃號 \t 封條 \t 業者）
+        if (line.includes('\t')) {
+          const cols = line.split('\t').map((c) => c.trim());
+          if (cols.length >= 5) {
+            parsed.push({
+              seq: Number(cols[0]) || idx + 1,
+              vessel: cols[1],
+              containerNo: cols[2],
+              sealNo: cols[3],
+              courier: cols[4],
+            });
+            return;
+          }
+          if (cols.length >= 2) {
+            parsed.push({
+              containerNo: cols[0],
+              sealNo: cols[1],
+            });
+            return;
+          }
+        }
+
+        // 2. 斜線分隔（例：XSFU6801350/ESN5015635）
+        if (line.includes('/')) {
+          const parts = line.split('/').map((p) => p.trim());
+          if (parts[0]) {
+            parsed.push({
+              containerNo: parts[0],
+              sealNo: parts[1] || '',
+            });
+            return;
+          }
+        }
+
+        // 3. 空白分隔（例：XSFU6801350 ESN5015635）
+        const wsParts = line.split(/\s+/);
+        if (wsParts.length >= 2) {
+          parsed.push({
+            containerNo: wsParts[0],
+            sealNo: wsParts[1],
+            courier: wsParts[2] || '',
+          });
+        } else if (wsParts[0]) {
+          parsed.push({
+            containerNo: wsParts[0],
+            sealNo: '',
+          });
+        }
+      });
+
+      return parsed;
+    }
+
+    function applyBatchImport() {
+      const raw = document.getElementById('batchPasteInput').value || '';
+      const entries = parseBatchText(raw);
+      if (entries.length === 0) {
+        showToast('請先輸入或貼上至少一筆貨櫃資料');
+        return;
+      }
+
+      const mode = document.querySelector('input[name="batchMode"]:checked')?.value || 'append';
+      if (mode === 'replace') {
+        containers = entries.map((e, i) => createRecord({ ...e, seq: e.seq || i + 1 }, i + 1));
+      } else {
+        entries.forEach((entry) => {
+          const cNo = String(entry.containerNo || '').trim().toUpperCase();
+          if (!cNo) return;
+          const existing = containers.find((c) => c.containerNo === cNo);
+          if (existing) {
+            if (entry.sealNo) existing.sealNo = entry.sealNo.toUpperCase();
+            if (entry.vessel) existing.vessel = entry.vessel.toUpperCase();
+            if (entry.courier) existing.courier = entry.courier;
+          } else {
+            const nextSeq = containers.reduce((m, c) => Math.max(m, Number(c.seq) || 0), 0) + 1;
+            containers.push(createRecord({ ...entry, seq: entry.seq || nextSeq }, nextSeq));
+          }
+        });
+      }
+
+      saveData();
+      renderList();
+      showToast(`已成功匯入/更新 ${entries.length} 筆貨櫃資料`);
+    }
+
+    /**
+     * 新增單筆貨櫃
+     */
+    function handleAddSingle(event) {
+      event.preventDefault();
+      const vessel = document.getElementById('newVessel').value.trim();
+      const containerNo = document.getElementById('newContainer').value.trim();
+      const sealNo = document.getElementById('newSeal').value.trim();
+      const courier = document.getElementById('newCourier').value.trim();
+
+      if (!containerNo) {
+        showToast('請輸入貨櫃號碼');
+        return;
+      }
+
+      const nextSeq = containers.reduce((m, c) => Math.max(m, Number(c.seq) || 0), 0) + 1;
+      containers.push(createRecord({ seq: nextSeq, vessel, containerNo, sealNo, courier }, nextSeq));
+      saveData();
+      renderList();
+
+      document.getElementById('newVessel').value = '';
+      document.getElementById('newContainer').value = '';
+      document.getElementById('newSeal').value = '';
+      document.getElementById('newCourier').value = '';
+      showToast(`已新增第 #${nextSeq} 櫃：${containerNo.toUpperCase()}`);
+    }
+
+    /**
+     * 複製為 Tab 分隔表格（可直接貼至 Google 試算表 / 文件）
+     */
+    function copyToGoogleSheet() {
+      const header = ['序號', '狀態', '核對時間', '船隻掛號', '貨櫃號碼', '封條號碼', '快遞業者', '異常備註'].join('\t');
+      const rows = containers.map((c) => {
+        const statusText = c.status === 'checked' ? '已一致' : c.status === 'issue' ? '異常' : '待核對';
+        return [c.seq, statusText, c.checkedAt, c.vessel, c.containerNo, c.sealNo, c.courier, c.note].join('\t');
+      });
+      const text = [header, ...rows].join('\n');
+
+      // 優先使用 execCommand 相容 iFrame 環境
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('已複製表格！可直接貼至 Google 試算表或文件');
+      } catch (e) {
+        showToast('複製失敗，請改用「匯出 CSV」');
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+
+    /**
+     * 匯出 CSV（含 UTF-8 BOM 防亂碼）
+     */
+    function exportCsv() {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['日期', '序號', '狀態', '核對時間', '船隻掛號', '貨櫃號碼', '封條號碼', '快遞業者', '異常備註'].map(esc).join(',');
+      const rows = containers.map((c) => {
+        const statusText = c.status === 'checked' ? '已一致' : c.status === 'issue' ? '異常' : '待核對';
+        return [currentDate, c.seq, statusText, c.checkedAt, c.vessel, c.containerNo, c.sealNo, c.courier, c.note].map(esc).join(',');
+      });
+
+      const blob = new Blob(['\uFEFF' + [header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `貨櫃封條核對_${currentDate}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`已匯出 貨櫃封條核對_${currentDate}.csv`);
+    }
+
+    /**
+     * 清除當日所有勾選與異常狀態
+     */
+    function confirmClearChecks() {
+      document.getElementById('confirmTitle').textContent = '清除當日勾選狀態';
+      document.getElementById('confirmMessage').textContent = `確定要將 ${currentDate} 全部 ${containers.length} 櫃的核對與異常狀態重設為「待核對」嗎？（貨櫃清單會保留）`;
+      confirmCallback = () => {
+        containers.forEach((c) => {
+          c.status = 'pending';
+          c.checkedAt = '';
+          c.note = '';
+        });
+        saveData();
+        renderList();
+        showToast('已清除當日所有勾選與異常狀態');
+      };
+      const modal = document.getElementById('confirmModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      confirmCallback = null;
+      const modal = document.getElementById('confirmModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    document.getElementById('confirmOkBtn').addEventListener('click', () => {
+      const cb = confirmCallback;
+      closeConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
+
+    // 日期切換事件
+    document.getElementById('datePicker').addEventListener('change', (e) => {
+      if (e.target.value) {
+        loadData(e.target.value);
+        showToast(`已切換至 ${e.target.value}`);
+      }
+    });
+
+    // 啟動初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      loadData('2026-12-31');
+    });
+  </script>
+</body>
+</html>
